@@ -6,13 +6,14 @@
 
 - **영타 → 한글**: 영문으로 타이핑한 텍스트를 한글로 변환 (예: `dkssud` → `안녕`)
 - **한글 → 영타**: 한글로 타이핑한 텍스트를 영문으로 변환 (예: `ㅗ디ㅣㅐ` → `hello`)
-- **텍스트 자동 선택 변환**: 선택한 텍스트를 자동으로 인식,ㅣ 변환하여 대체
+- **텍스트 자동 선택 변환**: 선택한 텍스트를 자동으로 인식, 변환하여 대체
 
 ## 설치 방법
 
 ### 요구 사항
 
-- Python 3.11
+- Windows
+- Python 3.11 이상
 - [uv 패키지 관리자](https://docs.astral.sh/uv/)
 - [PowerToys](https://learn.microsoft.com/ko-kr/windows/powertoys/install)
 
@@ -30,11 +31,12 @@ uv sync
 
 3. 실행 파일로 변환합니다:
 ```bash
-pyinstaller --noconsole --onedir ./src/main.py 
+uv run pyinstaller -y --noconsole --onedir ./src/main.py
 ```
 실행파일은 dist폴더 내부에 존재합니다.
 
-4. 실행 파일의 바로가기를 만들고 바탕화면 또는 `C:\Users\<YourUser>\AppData\Roaming\Microsoft\Windows\Start` 폴더에 이동합니다. 
+4. 실행 파일의 바로가기를 만들고 바탕화면 또는 `C:\Users\<YourUser>\AppData\Roaming\Microsoft\Windows\Start Menu\Programs` 폴더에 이동합니다.
+
 ## 사용 방법
 
 ### 선택 텍스트 자동 변환 (main.py)
@@ -42,6 +44,17 @@ pyinstaller --noconsole --onedir ./src/main.py
 1. 변환하려는 텍스트를 선택합니다.
 2. 스크립트를 PowerToys로 실행합니다
 3. 선택한 텍스트가 자동으로 변환되어 원래 위치에 대체됩니다.
+
+- 여러 단어를 선택하면 잘못 친 단어만 골라 변환합니다. (예: `dkssud API` → `안녕 API`) URL과 이메일은 그대로 둡니다.
+- 한 단어만 선택했거나 잘못 친 단어를 찾지 못하면 전체를 변환합니다. 판단이 틀렸다면 해당 단어만 선택해 다시 실행하세요.
+- 선택한 텍스트가 없으면 아무것도 하지 않습니다. 단, 선택 없이 복사하면 현재 줄을 복사하는 편집기(VS Code 등)에서는 그 줄이 변환되어 삽입됩니다.
+- 변환 후 기존 클립보드의 텍스트를 복원합니다. 이미지, 파일, 서식은 복원되지 않습니다.
+
+## 테스트
+
+```bash
+uv run python -m unittest discover -s tests
+```
 
 ## 단축키 설정 (권장)
 
@@ -53,8 +66,7 @@ pyinstaller --noconsole --onedir ./src/main.py
 3. 엔터를 누르면 실행.
 
 ### macOS / Linux
-- 따로 고려하지 않았습니다.
-- 정상적인 동작을 보장하지 않습니다.
+- 지원하지 않습니다. (Windows 클립보드 API를 사용합니다)
 
 
 ## 라이선스

@@ -1,5 +1,8 @@
+import re
+
 import pyperclip
-import sys
+
+from words import AMBIGUOUS_WORDS, ENGLISH_WORDS
 
 # 키 매핑 정의
 ENG_KEY = "rRseEfaqQtTdwWczxvgkoiOjpuPhynbml"
@@ -8,13 +11,28 @@ CHO_DATA = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
 JUNG_DATA = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
 JONG_DATA = "ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"
 
+# URL/이메일(그대로 유지), 영문 연속, 한글 연속
+TOKEN = re.compile(
+    r"(?P<keep>[a-z][a-z0-9+.-]*://[!-~]+|www\.[!-~]+|[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+)"
+    r"|(?P<eng>[a-z]+)|(?P<kor>[가-힣ㄱ-ㅣ]+)",
+    re.IGNORECASE | re.ASCII,
+)
+# 완성형 한글. 끝에 붙는 ㅋㅋ, ㅎㅎ, ㅠㅠ는 허용 (ㅜ 하나는 run = 겨ㅜ처럼 영단어일 때가 많아 제외)
+HANGUL_WORD = re.compile(r"[가-힣]+(?:ㅋ+|ㅎ+|ㅠ+|ㅜㅜ+)*")
+# 일부러 쓰는 낱자모: ㅋㅋ, ㅠㅠ, ㅇㅇ, ㅇㅋㅇㅋ
+SLANG = re.compile(r"[ㅋㅎㅠㅜ]+|([ㄱ-ㅎㅡ])\1+|([ㄱ-ㅎ]{2})\2+")
+# 한글로 쳤을 때만 인정하는 낱자모: 글머리 기호(ㅇ), ㄱㅅ, ㄹㅇㅋㅋ, ㅇㅅㅇ
+KOR_SLANG = re.compile(r"[ㄱ-ㅣ]|[ㄱ-ㅎ]{2}[ㅋㅎ]*|ㅇㅅㅇ")
+
 
 def is_eng(query):
-    """영문자인지 확인"""
-    if not query:
-        return False
-    pattern = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    return query[0] in pattern
+    """처음 나오는 한글/영문자가 영문자인지 확인 (공백, 숫자, 기호는 건너뜀)"""
+    for ch in query:
+        if ch.isascii() and ch.isalpha():
+            return True
+        if "가" <= ch <= "힣" or ch in KOR_KEY or ch in JUNG_DATA or ch in JONG_DATA:
+            return False
+    return False
 
 
 def make_hangul(cho, jung, jong):
@@ -36,6 +54,8 @@ def eng_type_to_kor(src):
     for i in range(len(src)):
         ch = src[i]
         p = ENG_KEY.find(ch)
+        if p == -1:  # Shift를 눌러도 같은 글자인 키 (A -> ㅁ 등)
+            p = ENG_KEY.find(ch.lower())
 
         if p == -1:  # 영자판이 아님
             # 남아있는 한글이 있으면 처리
@@ -211,8 +231,7 @@ def eng_type_to_kor(src):
                     n_cho = -1
                 else:  # 중성 후 중성
                     res += JUNG_DATA[n_jung]
-                n_jung = -1
-                res += KOR_KEY[p]
+                n_jung = JUNG_DATA.find(KOR_KEY[p])  # 뒤 모음과 조합될 수 있음
 
     # 마지막 한글이 있으면 처리
     if n_cho != -1:
@@ -331,12 +350,79 @@ def kor_type_to_eng(src):
     return res
 
 
+def is_acronym(run):
+    """API, DB 같은 약어인지 확인"""
+    return run.isupper() and 2 <= len(run) <= 4
+
+
+def is_mistyped_eng(run):
+    """영문이 한글을 잘못 친 것인지 판단. 앞뒤를 봐야 알 수 있으면 None 반환"""
+    word = run.lower()
+    if word in ENGLISH_WORDS:
+        return False
+    kor = eng_type_to_kor(run)
+    if word in AMBIGUOUS_WORDS or SLANG.fullmatch(kor):
+        return None
+    return HANGUL_WORD.fullmatch(kor) is not None
+
+
+def is_mistyped_kor(run):
+    """한글이 영문을 잘못 친 것인지 판단. 앞뒤를 봐야 알 수 있으면 None 반환"""
+    word = kor_type_to_eng(run).lower()
+    if word in ENGLISH_WORDS:
+        return True
+    if word in AMBIGUOUS_WORDS or SLANG.fullmatch(run) or KOR_SLANG.fullmatch(run):
+        return None
+    return HANGUL_WORD.fullmatch(run) is None
+
+
+def resolve(verdicts):
+    """판단하지 못한(None) 항목은 바로 앞 항목을, 맨 앞이면 처음 판단된 항목을 따름"""
+    previous = next((v for v in verdicts if v is not None), False)
+    resolved = []
+    for verdict in verdicts:
+        if verdict is not None:
+            previous = verdict
+        resolved.append(previous)
+    return resolved
+
+
+def convert_all(query):
+    """URL/이메일을 뺀 전체를 한 방향으로 변환"""
+    parts = []  # (텍스트, 유지 여부)
+    end = 0
+    for match in TOKEN.finditer(query):
+        if match.lastgroup == "keep":
+            parts += [(query[end:match.start()], False), (match.group(), True)]
+            end = match.end()
+    parts.append((query[end:], False))
+
+    to_kor = is_eng("".join(text for text, keep in parts if not keep))
+    change = eng_type_to_kor if to_kor else kor_type_to_eng
+    return "".join(text if keep else change(text) for text, keep in parts)
+
+
 def convert(query):
-    """입력 텍스트에 따라 적절한 변환 함수 호출"""
-    if is_eng(query):
-        return eng_type_to_kor(query)
-    else:
-        return kor_type_to_eng(query)
+    """잘못 친 단어만 골라 변환. 한 단어뿐이거나 잘못 친 단어가 없으면 전체를 변환"""
+    runs = [m for m in TOKEN.finditer(query) if m.lastgroup != "keep"]
+    if len(runs) < 2:
+        return convert_all(query)
+
+    eng = [m for m in runs if m.lastgroup == "eng" and not is_acronym(m.group())]
+    kor = [m for m in runs if m.lastgroup == "kor"]
+    replacements = {}
+    for matches, judge, change in (
+        (eng, is_mistyped_eng, eng_type_to_kor),
+        (kor, is_mistyped_kor, kor_type_to_eng),
+    ):
+        verdicts = resolve([judge(m.group()) for m in matches])
+        for match, mistyped in zip(matches, verdicts):
+            if mistyped:
+                replacements[match.start()] = change(match.group())
+
+    if not replacements:
+        return convert_all(query)
+    return TOKEN.sub(lambda m: replacements.get(m.start(), m.group()), query)
 
 
 def main():
@@ -353,12 +439,6 @@ def main():
 
         # 변환 결과를 클립보드에 저장
         pyperclip.copy(result)
-
-        # 어떤 변환을 수행했는지 출력
-        if is_eng(input_text):
-            print("영어 → 한글 변환 완료")
-        else:
-            print("한글 → 영어 변환 완료")
 
         print("결과가 클립보드에 복사되었습니다.")
 
